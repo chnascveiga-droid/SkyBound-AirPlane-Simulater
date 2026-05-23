@@ -1,0 +1,770 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>SkyBound - Pushback & Passengers</title>
+    <style>
+        body { margin: 0; overflow: hidden; background-color: #000; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; user-select: none; }
+        
+        #game-canvas { display: block; width: 100vw; height: 100vh; position: absolute; top: 0; left: 0; }
+        
+        #ui-layer { position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 10; pointer-events: none; display: none; }
+        
+        .panel { background: rgba(10, 20, 30, 0.75); border: 1px solid #00ffcc; border-radius: 8px; padding: 15px; position: absolute; color: #00ffcc; backdrop-filter: blur(5px); box-shadow: 0 0 15px rgba(0, 255, 204, 0.2); }
+        
+        /* Top Left Controls */
+        #controls-hud { top: 20px; left: 20px; font-size: 14px; line-height: 1.6; }
+        #controls-hud b { color: #fff; font-size: 16px; display: block; margin-bottom: 5px; }
+        .key-btn { display: inline-block; background: #00ffcc; color: #000; padding: 0 5px; border-radius: 3px; font-weight: bold; margin-right: 5px; }
+
+        /* Top Right Mission Log */
+        #task-hud { top: 20px; right: 20px; max-width: 320px; text-align: right; }
+        #task-title { color: #fff; font-size: 18px; font-weight: bold; text-transform: uppercase; margin-bottom: 5px; }
+        #task-desc { color: #ffaa00; font-size: 16px; transition: color 0.3s; }
+
+        /* Minimap Canvas - Bottom Left */
+        #minimap { position: absolute; bottom: 20px; left: 20px; border: 2px solid #00ffcc; border-radius: 8px; background: rgba(0, 20, 50, 0.6); box-shadow: 0 0 15px rgba(0, 255, 204, 0.2); }
+
+        /* Throttle - Moved next to the minimap */
+        #throttle-panel { bottom: 20px; left: 240px; width: 60px; display: flex; flex-direction: column; align-items: center; }
+        #throttle-track { width: 30px; height: 140px; background: rgba(0,0,0,0.5); border: 2px solid #00ffcc; border-radius: 15px; position: relative; margin-top: 10px; overflow: hidden; }
+        #throttle-fill { position: absolute; bottom: 0; width: 100%; background: linear-gradient(to top, #00ffcc, #00ff66); height: 0%; transition: height 0.1s linear; }
+
+        /* Bottom Right Stats */
+        #bottom-right { bottom: 20px; right: 20px; text-align: right; font-size: 20px; font-weight: bold; }
+        .label { font-size: 12px; color: #8892b0; text-transform: uppercase; margin-right: 8px; }
+        
+        .alert-text { color: #ff3333; animation: pulse 1s infinite; }
+        @keyframes pulse { 0% { opacity: 1; } 50% { opacity: 0.5; } 100% { opacity: 1; } }
+        
+        #center-cross { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 20px; height: 20px; border: 2px solid rgba(255,255,255,0.3); border-radius: 50%; }
+        #mouse-cursor { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 12px; height: 12px; background: #00ffcc; border-radius: 50%; box-shadow: 0 0 10px #00ffcc; pointer-events: none; transition: opacity 0.2s; }
+        
+        #warning { position: absolute; top: 25%; left: 50%; transform: translateX(-50%); color: #ff3333; font-size: 40px; font-weight: bold; text-shadow: 0 0 15px red; display: none; animation: flash 0.5s infinite alternate; }
+        #steering-warning { position: absolute; top: 15%; left: 50%; transform: translateX(-50%); color: #ffaa00; font-size: 24px; font-weight: bold; letter-spacing: 2px; text-shadow: 0 0 10px #ffaa00; display: none; }
+        @keyframes flash { from { opacity: 1; } to { opacity: 0.2; } }
+
+        /* Floating Island Labels */
+        .island-label { position: absolute; color: white; background: rgba(0,0,0,0.6); border: 1px solid #00ffcc; padding: 4px 10px; border-radius: 15px; font-size: 14px; font-weight: bold; transform: translate(-50%, -50%); pointer-events: none; display: none; white-space: nowrap; }
+
+        #menu { position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: linear-gradient(135deg, #0a192f, #020c1b); display: flex; flex-direction: column; justify-content: center; align-items: center; z-index: 100; color: white; }
+        h1 { font-size: 60px; color: #00ffcc; margin-bottom: 5px; text-transform: uppercase; letter-spacing: 5px; text-shadow: 0 0 20px rgba(0,255,204,0.5); }
+        .btn { background: rgba(0, 255, 204, 0.1); border: 2px solid #00ffcc; color: #00ffcc; padding: 15px 40px; font-size: 22px; cursor: pointer; border-radius: 5px; font-weight: bold; transition: 0.3s; margin-top: 20px; }
+        .btn:hover { background: #00ffcc; color: #000; box-shadow: 0 0 20px #00ffcc; }
+        .instructions { margin-top: 30px; background: rgba(0,0,0,0.5); padding: 25px; border-radius: 10px; border: 1px solid #333; line-height: 1.8; text-align: left; }
+    </style>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+</head>
+<body>
+
+    <div id="menu">
+        <h1>SkyBound</h1>
+        <p style="color: #8892b0; font-size: 18px;">Passengers & Terminal Update</p>
+        <button class="btn" id="start-btn">START FLIGHT</button>
+        <div class="instructions">
+            🎮 <b>FLIGHT CONTROLS</b><br>
+            <span class="key-btn">W</span> / <span class="key-btn">S</span> : Throttle Up / Down<br>
+            <span class="key-btn">P</span> : <b>Toggle Pushback (Reverse)</b><br>
+            <span class="key-btn">Mouse</span> : Pitch (Up/Down) & Bank (Left/Right)<br>
+            <span class="key-btn">L</span> : Toggle Mouse Steering (Autopilot Lock)<br>
+            <span class="key-btn">F</span> : Cycle Flaps (Up, Half, Full)<br>
+            <span class="key-btn">G</span> : Toggle Landing Gears<br>
+            <span class="key-btn">B</span> : Hold to Brake (Ground Only)<br>
+            <span class="key-btn">C</span> : Toggle Camera
+        </div>
+    </div>
+
+    <canvas id="game-canvas"></canvas>
+
+    <div id="ui-layer">
+        <div id="center-cross"></div>
+        <div id="mouse-cursor"></div>
+        
+        <div id="warning">STALL WARNING</div>
+        <div id="steering-warning">STEERING LOCKED (AUTOPILOT)</div>
+
+        <div id="floating-labels"></div>
+
+        <div class="panel" id="controls-hud">
+            <b>CONTROLS</b>
+            <span class="key-btn">W</span>/<span class="key-btn">S</span> Throttle<br>
+            <span class="key-btn">P</span> Pushback<br>
+            <span class="key-btn">Mouse</span> Steer<br>
+            <span class="key-btn">L</span> Lock Steer<br>
+            <span class="key-btn">F</span> Flaps<br>
+            <span class="key-btn">G</span> Gear<br>
+            <span class="key-btn">B</span> Brakes
+        </div>
+
+        <div class="panel" id="task-hud">
+            <div id="task-title">CURRENT MISSION</div>
+            <div id="task-desc">Awaiting Orders...</div>
+        </div>
+
+        <canvas id="minimap" width="200" height="200"></canvas>
+
+        <div class="panel" id="throttle-panel">
+            <div style="font-weight: bold; font-size: 16px;">THR</div>
+            <div id="throttle-val">0%</div>
+            <div id="throttle-track">
+                <div id="throttle-fill"></div>
+            </div>
+        </div>
+
+        <div class="panel" id="bottom-right">
+            <div><span class="label">SPEED</span> <span id="hud-spd">0</span> mph</div>
+            <div><span class="label">ALT</span> <span id="hud-alt">0</span> ft</div>
+            <div><span class="label">HDG</span> <span id="hud-hdg">0</span>°</div>
+            <div><span class="label">PUSHBACK</span> <span id="hud-pushback" style="color:#8892b0;">OFF</span></div>
+            <div><span class="label">FLAPS</span> <span id="hud-flaps" style="color:#00ffcc;">UP</span></div>
+            <div><span class="label">GEAR</span> <span id="hud-gear" style="color:#00ffcc;">DOWN</span></div>
+            <div><span class="label">BRAKES</span> <span id="hud-brakes" style="color:#8892b0;">OFF</span></div>
+        </div>
+    </div>
+
+    <script>
+        // ==========================================
+        // 1. SCENE SETUP
+        // ==========================================
+        const canvas = document.getElementById('game-canvas');
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x66aaff); 
+        scene.fog = new THREE.FogExp2(0x87CEEB, 0.00005);
+
+        const camera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerHeight, 10, 80000);
+        const renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: true, logarithmicDepthBuffer: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.shadowMap.enabled = true;
+
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        scene.add(new THREE.AmbientLight(0xffffff, 0.7));
+        const sun = new THREE.DirectionalLight(0xfff5e6, 1.2);
+        sun.position.set(5000, 10000, 5000);
+        sun.castShadow = true;
+        scene.add(sun);
+
+        // ==========================================
+        // 2. ENVIRONMENT & CLOUDS
+        // ==========================================
+        const seaMat = new THREE.MeshStandardMaterial({ color: 0x005599, roughness: 0.1, metalness: 0.8 });
+        const sea = new THREE.Mesh(new THREE.PlaneGeometry(200000, 200000), seaMat);
+        sea.rotation.x = -Math.PI / 2;
+        scene.add(sea);
+
+        const cloudsGroup = new THREE.Group();
+        const cloudGeo = new THREE.DodecahedronGeometry(1, 0); 
+        const cloudMat = new THREE.MeshStandardMaterial({ color: 0xffffff, flatShading: true, transparent: true, opacity: 0.85 });
+
+        for (let i = 0; i < 250; i++) {
+            const cloud = new THREE.Group();
+            const puffs = 3 + Math.floor(Math.random() * 4);
+            
+            for (let j = 0; j < puffs; j++) {
+                const puff = new THREE.Mesh(cloudGeo, cloudMat);
+                const scale = 150 + Math.random() * 250;
+                puff.scale.set(scale, scale * 0.6, scale); 
+                puff.position.set((Math.random() - 0.5) * scale * 1.5, (Math.random() - 0.5) * scale * 0.5, (Math.random() - 0.5) * scale * 1.5);
+                puff.rotation.set(Math.random()*Math.PI, Math.random()*Math.PI, Math.random()*Math.PI);
+                cloud.add(puff);
+            }
+            cloud.position.set((Math.random() - 0.5) * 60000, 500 + Math.random() * 1500, (Math.random() - 0.5) * 60000);
+            cloudsGroup.add(cloud);
+        }
+        scene.add(cloudsGroup);
+
+        const matBuilding = new THREE.MeshStandardMaterial({ color: 0xdddddd, roughness: 0.9 });
+        const matGlass = new THREE.MeshStandardMaterial({ color: 0x112233, roughness: 0.1, metalness: 0.8 });
+        
+        const runwayTexCanvas = document.createElement('canvas');
+        runwayTexCanvas.width = 512; runwayTexCanvas.height = 1024;
+        const rCtx = runwayTexCanvas.getContext('2d');
+        rCtx.fillStyle = '#222222'; rCtx.fillRect(0,0,512,1024); 
+        rCtx.fillStyle = '#ffffff'; 
+        for(let i=0; i<1024; i+=128) rCtx.fillRect(240, i, 32, 64);
+        rCtx.fillRect(32, 0, 16, 1024);
+        rCtx.fillRect(464, 0, 16, 1024);
+        const runwayTex = new THREE.CanvasTexture(runwayTexCanvas);
+        runwayTex.wrapS = runwayTex.wrapT = THREE.RepeatWrapping;
+        runwayTex.repeat.set(1, 15); 
+        const runwayMat = new THREE.MeshStandardMaterial({ map: runwayTex, roughness: 0.9 });
+
+        const islandsData = [
+            { id: 0, name: "Alpha Base", x: 0, z: 0, heading: 0, color: 0x3a6629, radius: 2500 },
+            { id: 1, name: "Bravo Island", x: 12000, z: -18000, heading: Math.PI/4, color: 0x447733, radius: 3000 },
+            { id: 2, name: "Charlie Atoll", x: -15000, z: -10000, heading: -Math.PI/3, color: 0x558844, radius: 2200 }
+        ];
+
+        const floatingLabelsContainer = document.getElementById('floating-labels');
+
+        function buildAirport(island) {
+            const group = new THREE.Group();
+            group.position.set(island.x, 0, island.z);
+            group.rotation.y = island.heading;
+
+            const landGeo = new THREE.CylinderGeometry(island.radius, island.radius * 1.2, 50, 32);
+            const land = new THREE.Mesh(landGeo, new THREE.MeshStandardMaterial({ color: island.color, roughness: 1 }));
+            land.position.y = -24.8;
+            group.add(land);
+
+            const runway = new THREE.Mesh(new THREE.PlaneGeometry(120, 4000), runwayMat);
+            runway.rotation.x = -Math.PI / 2;
+            runway.position.set(0, 0.4, 0);
+            group.add(runway);
+
+            const apron = new THREE.Mesh(new THREE.PlaneGeometry(350, 700), new THREE.MeshStandardMaterial({ color: 0x2a2a2a }));
+            apron.rotation.x = -Math.PI / 2;
+            apron.position.set(200, 0.3, 0);
+            group.add(apron);
+
+            const terminal = new THREE.Mesh(new THREE.BoxGeometry(160, 30, 80), matBuilding);
+            terminal.position.set(250, 15, 100);
+            group.add(terminal);
+
+            const tower = new THREE.Group();
+            const towerShaft = new THREE.Mesh(new THREE.CylinderGeometry(6, 10, 80, 8), matBuilding);
+            towerShaft.position.set(150, 40, -50);
+            tower.add(towerShaft);
+            const towerCab = new THREE.Mesh(new THREE.CylinderGeometry(14, 10, 15, 8), matGlass);
+            towerCab.position.set(150, 85, -50);
+            tower.add(towerCab);
+            group.add(tower);
+
+            scene.add(group);
+
+            const label = document.createElement('div');
+            label.className = 'island-label';
+            label.innerText = island.name;
+            floatingLabelsContainer.appendChild(label);
+            island.htmlLabel = label;
+        }
+
+        islandsData.forEach(buildAirport);
+
+        // ==========================================
+        // 3. AIRPLANE MODEL
+        // ==========================================
+        const airplane = new THREE.Group(); 
+        airplane.rotation.order = "YXZ"; 
+
+        const airplaneModel = new THREE.Group(); 
+        airplane.add(airplaneModel);
+        scene.add(airplane);
+
+        const metalMat = new THREE.MeshStandardMaterial({ color: 0xcccccc, roughness: 0.4, metalness: 0.3 });
+        const darkMat = new THREE.MeshStandardMaterial({ color: 0x222222 });
+        const tireMat = new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.9 });
+        const glassMat = new THREE.MeshStandardMaterial({ color: 0x111133, transparent: true, opacity: 0.8 });
+
+        const fuselage = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 1.2, 16, 16), metalMat);
+        fuselage.rotation.x = Math.PI / 2;
+        airplaneModel.add(fuselage);
+
+        const nose = new THREE.Mesh(new THREE.ConeGeometry(1.2, 4, 16), metalMat);
+        nose.rotation.x = Math.PI / 2;
+        nose.position.z = -10;
+        airplaneModel.add(nose);
+
+        const cockpit = new THREE.Mesh(new THREE.BoxGeometry(1.4, 1.2, 4), glassMat);
+        cockpit.position.set(0, 1, -3);
+        airplaneModel.add(cockpit);
+
+        const tailFin = new THREE.Mesh(new THREE.BoxGeometry(0.2, 3, 2), metalMat);
+        tailFin.position.set(0, 1.5, 7);
+        airplaneModel.add(tailFin);
+
+        const tailWings = new THREE.Mesh(new THREE.BoxGeometry(6, 0.2, 1.5), metalMat);
+        tailWings.position.set(0, 0, 7);
+        airplaneModel.add(tailWings);
+
+        const engine = new THREE.Mesh(new THREE.CylinderGeometry(1, 1.1, 2, 16), darkMat);
+        engine.rotation.x = Math.PI / 2;
+        engine.position.z = 9;
+        airplaneModel.add(engine);
+
+        const fire = new THREE.Mesh(new THREE.ConeGeometry(0.8, 4, 8), new THREE.MeshBasicMaterial({ color: 0xffaa00 }));
+        fire.rotation.x = -Math.PI / 2;
+        fire.position.z = 12;
+        airplaneModel.add(fire);
+
+        const wings = new THREE.Mesh(new THREE.BoxGeometry(18, 0.2, 2.5), metalMat);
+        wings.position.set(0, 0, 0.25); 
+        airplaneModel.add(wings);
+
+        const leftFlapPivot = new THREE.Group(); leftFlapPivot.position.set(-5, 0, 1.5);
+        const leftFlap = new THREE.Mesh(new THREE.BoxGeometry(7, 0.15, 1.5), metalMat); leftFlap.position.set(0, 0, 0.75);
+        leftFlapPivot.add(leftFlap); airplaneModel.add(leftFlapPivot);
+
+        const rightFlapPivot = new THREE.Group(); rightFlapPivot.position.set(5, 0, 1.5);
+        const rightFlap = new THREE.Mesh(new THREE.BoxGeometry(7, 0.15, 1.5), metalMat); rightFlap.position.set(0, 0, 0.75);
+        rightFlapPivot.add(rightFlap); airplaneModel.add(rightFlapPivot);
+
+        const gearsGroup = new THREE.Group();
+        airplaneModel.add(gearsGroup);
+
+        function createGearPivot() {
+            const pivot = new THREE.Group();
+            const strut = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 1.5), metalMat); strut.position.y = -0.75; 
+            const tire = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.4, 0.3, 16), tireMat); tire.rotation.z = Math.PI / 2; tire.position.y = -1.5;
+            pivot.add(strut); pivot.add(tire); return pivot;
+        }
+
+        const noseGear = createGearPivot(); noseGear.position.set(0, -1, -7); gearsGroup.add(noseGear);
+        const leftGear = createGearPivot(); leftGear.position.set(-3, -0.2, 1.5); gearsGroup.add(leftGear);
+        const rightGear = createGearPivot(); rightGear.position.set(3, -0.2, 1.5); gearsGroup.add(rightGear);
+
+        // ==========================================
+        // 4. CAMERA
+        // ==========================================
+        const cameraPivot = new THREE.Group();
+        airplane.add(cameraPivot); 
+        cameraPivot.add(camera);
+        
+        let camMode = 0;
+        function setCameraMode() {
+            if (camMode === 0) camera.position.set(0, 4, 20); 
+            else camera.position.set(0, 1.2, -3); 
+        }
+        setCameraMode();
+
+        // ==========================================
+        // 5. INPUT & STEERING LOCK
+        // ==========================================
+        const keys = { w: false, s: false, b: false };
+        let mouseX = 0, mouseY = 0, isFreelook = false, lookAngleX = 0, lookAngleY = 0;
+        let steeringLocked = false;
+        let isPushback = false; // Pushback State
+
+        window.addEventListener('keydown', (e) => {
+            const k = e.key.toLowerCase();
+            if (keys.hasOwnProperty(k)) keys[k] = true;
+            if (k === 'c') { camMode = (camMode + 1) % 2; setCameraMode(); }
+            if (k === 'g') phys.gearDown = !phys.gearDown;
+            if (k === 'f') phys.flapState = (phys.flapState + 1) % 3;
+            
+            if (k === 'p') {
+                if (phys.throttle === 0 && airplane.position.y < 3.0) {
+                    isPushback = !isPushback;
+                }
+            }
+            
+            if (k === 'l') {
+                steeringLocked = !steeringLocked;
+                const cursor = document.getElementById('mouse-cursor');
+                const warning = document.getElementById('steering-warning');
+                
+                if (steeringLocked) {
+                    cursor.style.display = 'none';
+                    warning.style.display = 'block';
+                } else {
+                    cursor.style.display = 'block';
+                    warning.style.display = 'none';
+                }
+            }
+        });
+
+        window.addEventListener('keyup', (e) => {
+            const k = e.key.toLowerCase();
+            if (keys.hasOwnProperty(k)) keys[k] = false;
+        });
+
+        window.addEventListener('contextmenu', e => e.preventDefault());
+        window.addEventListener('mousedown', (e) => { 
+            if (e.button === 2) { 
+                isFreelook = true; document.getElementById('mouse-cursor').style.opacity = '0.2'; 
+            }
+        });
+        window.addEventListener('mouseup', (e) => { 
+            if (e.button === 2) { 
+                isFreelook = false; lookAngleX = 0; lookAngleY = 0; 
+                document.getElementById('mouse-cursor').style.opacity = '1'; 
+            }
+        });
+        window.addEventListener('mousemove', (e) => {
+            if (isFreelook) {
+                lookAngleX -= e.movementX * 0.005;
+                lookAngleY -= e.movementY * 0.005;
+                lookAngleY = Math.max(-Math.PI/2, Math.min(Math.PI/2, lookAngleY));
+            } else {
+                const nx = (e.clientX / window.innerWidth) * 2 - 1;
+                const ny = -(e.clientY / window.innerHeight) * 2 + 1; 
+                mouseX = Math.abs(nx) > 0.05 ? nx : 0;
+                mouseY = Math.abs(ny) > 0.05 ? ny : 0;
+                
+                if (!steeringLocked) {
+                    const cursor = document.getElementById('mouse-cursor');
+                    cursor.style.left = `${e.clientX}px`; 
+                    cursor.style.top = `${e.clientY}px`;
+                }
+            }
+        });
+
+        // ==========================================
+        // 6. PHYSICS & LOGIC
+        // ==========================================
+        let isRunning = false;
+        const phys = {
+            velocity: new THREE.Vector3(), speed: 0, throttle: 0, 
+            gearDown: true, gearAnim: 1.0, flapState: 0,
+            maxSpeed: 250, baseTakeoffSpeed: 70, acceleration: 40, gravity: 25, brakePower: 60,
+            pitchSpeed: 1.2, turnSpeed: 1.0    
+        };
+
+        const localZ = new THREE.Vector3(); const localY = new THREE.Vector3(); const clock = new THREE.Clock();
+        let currentIslandId = 0;
+
+        function updatePhysics(dt) {
+            // Cancel pushback if trying to apply forward throttle
+            if (keys.w && isPushback) {
+                isPushback = false;
+            }
+
+            if (!isPushback) {
+                if (keys.w) phys.throttle += 30 * dt;
+                if (keys.s) phys.throttle -= 30 * dt;
+            }
+            phys.throttle = Math.max(0, Math.min(100, phys.throttle));
+            
+            fire.scale.setScalar(0.1 + (phys.throttle / 100)); 
+            fire.visible = phys.throttle > 5;
+
+            const targetFlapAngle = phys.flapState * (Math.PI / 8); 
+            leftFlapPivot.rotation.x = THREE.MathUtils.lerp(leftFlapPivot.rotation.x, targetFlapAngle, 3 * dt);
+            rightFlapPivot.rotation.x = leftFlapPivot.rotation.x;
+
+            const flapDrag = phys.flapState * 0.0006;
+            const currentTakeoffSpeed = phys.baseTakeoffSpeed - (phys.flapState * 10); 
+
+            if (phys.gearDown && phys.gearAnim < 1.0) phys.gearAnim += 2 * dt;
+            if (!phys.gearDown && phys.gearAnim > 0.0) phys.gearAnim -= 2 * dt;
+            phys.gearAnim = Math.max(0, Math.min(1, phys.gearAnim));
+            noseGear.rotation.x = leftGear.rotation.x = rightGear.rotation.x = (1 - phys.gearAnim) * (-Math.PI/2);
+
+            const floorY = phys.gearAnim > 0.5 ? 2.5 : 1.0; 
+            const isGrounded = airplane.position.y <= floorY + 0.1;
+
+            if (!isGrounded) isPushback = false; // Safety
+
+            // PUSHBACK / THRUST LOGIC
+            let thrust = (phys.throttle / 100) * phys.acceleration;
+            if (isPushback && isGrounded) {
+                thrust = -15; // Reverse power
+                phys.throttle = 0;
+            }
+
+            let drag = (0.0005 + (phys.gearDown ? 0.001 : 0) + flapDrag) * phys.speed * phys.speed * Math.sign(phys.speed || 1);
+            
+            if (keys.b && isGrounded) {
+                if (Math.abs(phys.speed) < 2) phys.speed = 0; // Stop jitter
+                else drag += phys.brakePower * Math.sign(phys.speed);
+            }
+
+            phys.speed += (thrust - drag) * dt;
+            if (phys.speed > phys.maxSpeed) phys.speed = phys.maxSpeed;
+            if (phys.speed < -15) phys.speed = -15; // Limit reverse speed
+
+            const currentSpeedAbs = Math.abs(phys.speed);
+            const controlAuthority = Math.min(1.0, Math.max(0.1, currentSpeedAbs / currentTakeoffSpeed));
+            
+            let pitchInput = steeringLocked ? 0 : mouseY;
+            let turnInput = steeringLocked ? 0 : mouseX; 
+
+            if (isGrounded) {
+                if (pitchInput < 0) pitchInput = 0;
+                if (currentSpeedAbs < currentTakeoffSpeed && pitchInput > 0) pitchInput = 0; 
+                
+                // Allow steering while taxiing forward or backing up
+                if (currentSpeedAbs > 0.5) {
+                    let steerDir = phys.speed < 0 ? 1 : -1; // Reverse turn logic when pushing back
+                    airplane.rotateY(steerDir * turnInput * (phys.turnSpeed * 0.8) * dt);
+                }
+            } else {
+                airplane.rotateY(-turnInput * phys.turnSpeed * controlAuthority * dt);
+            }
+            
+            airplane.rotateX(pitchInput * phys.pitchSpeed * controlAuthority * dt);
+
+            const euler = new THREE.Euler().setFromQuaternion(airplane.quaternion, 'YXZ');
+            euler.z = 0; 
+            airplane.quaternion.setFromEuler(euler);
+
+            const targetBankAngle = isGrounded ? 0 : (-turnInput * (Math.PI / 2.5));
+            airplaneModel.rotation.z = THREE.MathUtils.lerp(airplaneModel.rotation.z, targetBankAngle, 4 * dt);
+
+            airplane.matrixWorld.extractBasis(new THREE.Vector3(), localY, localZ);
+            const forward = localZ.clone().negate(); 
+            phys.velocity.copy(forward).multiplyScalar(phys.speed);
+
+            let isStalling = false;
+            if (!isGrounded && phys.speed > 0) {
+                let liftRatio = Math.min(1.0, (phys.speed * phys.speed) / (currentTakeoffSpeed * currentTakeoffSpeed));
+                let sinkRate = (1.0 - liftRatio) * phys.gravity;
+                phys.velocity.y -= sinkRate;
+
+                if (phys.speed < currentTakeoffSpeed * 0.8) {
+                    isStalling = true; airplane.rotateX(-0.5 * dt); 
+                }
+            } else if (!isGrounded && phys.speed <= 0) {
+                phys.velocity.y -= phys.gravity; // Fall out of sky if speed is 0 or negative
+            }
+            document.getElementById('warning').style.display = isStalling ? 'block' : 'none';
+
+            if (airplane.position.y + (phys.velocity.y * dt) <= floorY) {
+                if (!phys.gearDown || phys.velocity.y < -30) {
+                    let reason = !phys.gearDown ? "Belly landing! You forgot your gears." : "Hit the ground too hard.";
+                    alert("CRASH! " + reason); location.reload(); return;
+                }
+                phys.velocity.y = 0; airplane.position.y = floorY;
+                
+                const groundEuler = new THREE.Euler().setFromQuaternion(airplane.quaternion, 'YXZ');
+                if (groundEuler.x < 0) {
+                    groundEuler.x = THREE.MathUtils.lerp(groundEuler.x, 0, 5 * dt);
+                    airplane.quaternion.setFromEuler(groundEuler);
+                }
+            }
+
+            airplane.position.add(phys.velocity.clone().multiplyScalar(dt));
+
+            if (isGrounded && currentSpeedAbs < 5) {
+                let closestDist = Infinity;
+                islandsData.forEach(isl => {
+                    let dx = airplane.position.x - isl.x;
+                    let dz = airplane.position.z - isl.z;
+                    let dist = Math.sqrt(dx*dx + dz*dz);
+                    if (dist < closestDist) { closestDist = dist; currentIslandId = isl.id; }
+                });
+            }
+        }
+
+        // ==========================================
+        // 7. MISSIONS & PASSENGER LOGIC
+        // ==========================================
+        let currentMission = null;
+        let missionTimer = 0;
+
+        function assignMission() {
+            let possibleDests = islandsData.filter(isl => isl.id !== currentIslandId);
+            let dest = possibleDests[Math.floor(Math.random() * possibleDests.length)];
+            
+            currentMission = {
+                destId: dest.id,
+                startId: currentIslandId,
+                state: 'NEED_BOARDING' // States: NEED_BOARDING, BOARDING, EN_ROUTE, DISEMBARKING
+            };
+            document.getElementById('task-desc').innerHTML = `Taxi to the terminal apron to board passengers.`;
+            document.getElementById('task-desc').style.color = '#ffaa00';
+        }
+
+        function checkMission(dt) {
+            if (!currentMission) return;
+            
+            let destIsland = islandsData.find(i => i.id === currentMission.destId);
+            let startIsland = islandsData.find(i => i.id === currentMission.startId);
+            
+            // Calculate Apron World Position roughly (Local X+200 based on island heading)
+            function getApronCoords(island) {
+                let local = new THREE.Vector3(200, 0, 0).applyAxisAngle(new THREE.Vector3(0,1,0), island.heading);
+                return { x: island.x + local.x, z: island.z + local.z };
+            }
+
+            const isStopped = Math.abs(phys.speed) < 1 && airplane.position.y < 3.0;
+
+            if (currentMission.state === 'NEED_BOARDING') {
+                let apron = getApronCoords(startIsland);
+                let dist = Math.hypot(airplane.position.x - apron.x, airplane.position.z - apron.z);
+                
+                if (dist < 300 && isStopped) {
+                    currentMission.state = 'BOARDING';
+                    missionTimer = 5; // 5 seconds to board
+                    document.getElementById('task-desc').innerHTML = `Boarding passengers... Please hold still.`;
+                    document.getElementById('task-desc').style.color = '#00ffcc';
+                }
+            } 
+            else if (currentMission.state === 'BOARDING') {
+                if (!isStopped) {
+                    currentMission.state = 'NEED_BOARDING';
+                    document.getElementById('task-desc').innerHTML = `Boarding interrupted! Stop at the terminal.`;
+                    document.getElementById('task-desc').style.color = '#ff3333';
+                    return;
+                }
+                missionTimer -= dt;
+                if (missionTimer <= 0) {
+                    currentMission.state = 'EN_ROUTE';
+                    let distMiles = Math.round(Math.hypot(airplane.position.x - destIsland.x, airplane.position.z - destIsland.z) / 1000);
+                    document.getElementById('task-desc').innerHTML = `Fly ${distMiles} miles to ${destIsland.name}. Land and taxi to the terminal.`;
+                    document.getElementById('task-desc').style.color = '#ffaa00';
+                }
+            }
+            else if (currentMission.state === 'EN_ROUTE') {
+                let apron = getApronCoords(destIsland);
+                let dist = Math.hypot(airplane.position.x - apron.x, airplane.position.z - apron.z);
+                
+                if (dist < 350 && isStopped) {
+                    currentMission.state = 'DISEMBARKING';
+                    missionTimer = 5;
+                    document.getElementById('task-desc').innerHTML = `Disembarking passengers... Please hold still.`;
+                    document.getElementById('task-desc').style.color = '#00ffcc';
+                }
+            }
+            else if (currentMission.state === 'DISEMBARKING') {
+                if (!isStopped) {
+                    currentMission.state = 'EN_ROUTE';
+                    document.getElementById('task-desc').innerHTML = `Disembarking interrupted! Stop the plane.`;
+                    document.getElementById('task-desc').style.color = '#ff3333';
+                    return;
+                }
+                missionTimer -= dt;
+                if (missionTimer <= 0) {
+                    document.getElementById('task-desc').innerHTML = `MISSION ACCOMPLISHED!`;
+                    document.getElementById('task-desc').style.color = '#00ffcc';
+                    currentMission = null;
+                    setTimeout(assignMission, 4000); 
+                }
+            }
+        }
+
+
+        // ==========================================
+        // 8. MINIMAP & UI
+        // ==========================================
+        const minimapCanvas = document.getElementById('minimap');
+        const mapCtx = minimapCanvas.getContext('2d');
+
+        function drawMinimap() {
+            mapCtx.clearRect(0, 0, 200, 200);
+            const mapScale = 200 / 30000; 
+            const cx = 100, cy = 100;    
+
+            islandsData.forEach(isl => {
+                let mx = cx + ((isl.x - airplane.position.x) * mapScale);
+                let my = cy + ((isl.z - airplane.position.z) * mapScale);
+                let mr = Math.max(4, isl.radius * mapScale); 
+
+                mapCtx.beginPath();
+                mapCtx.arc(mx, my, mr, 0, Math.PI*2);
+                mapCtx.fillStyle = '#' + isl.color.toString(16).padStart(6, '0');
+                mapCtx.fill();
+
+                if (currentMission && currentMission.destId === isl.id) {
+                    mapCtx.strokeStyle = '#ffaa00';
+                    mapCtx.lineWidth = 2;
+                    mapCtx.stroke();
+                }
+
+                mapCtx.fillStyle = '#ffffff';
+                mapCtx.font = '10px Arial';
+                mapCtx.textAlign = 'center';
+                mapCtx.fillText(isl.name, mx, my + mr + 12);
+            });
+
+            let hdg = Math.atan2(localZ.x, localZ.z);
+            mapCtx.save();
+            mapCtx.translate(cx, cy);
+            mapCtx.rotate(-hdg + Math.PI); 
+
+            mapCtx.beginPath();
+            mapCtx.moveTo(0, -6);
+            mapCtx.lineTo(4, 4);
+            mapCtx.lineTo(-4, 4);
+            mapCtx.closePath();
+            mapCtx.fillStyle = '#ff3333';
+            mapCtx.fill();
+            mapCtx.restore();
+        }
+
+        function updateLabels() {
+            islandsData.forEach(isl => {
+                let pos = new THREE.Vector3(isl.x, 800, isl.z); 
+                pos.project(camera);
+                
+                if (pos.z > 1) {
+                    isl.htmlLabel.style.display = 'none';
+                    return;
+                }
+
+                let screenX = (pos.x * 0.5 + 0.5) * window.innerWidth;
+                let screenY = (pos.y * -0.5 + 0.5) * window.innerHeight;
+                
+                if (screenX < 0 || screenX > window.innerWidth || screenY < 0 || screenY > window.innerHeight) {
+                    isl.htmlLabel.style.display = 'none';
+                } else {
+                    isl.htmlLabel.style.display = 'block';
+                    isl.htmlLabel.style.left = `${screenX}px`;
+                    isl.htmlLabel.style.top = `${screenY}px`;
+                }
+            });
+        }
+
+        function updateUI() {
+            document.getElementById('throttle-fill').style.height = `${phys.throttle}%`;
+            document.getElementById('throttle-val').innerText = `${Math.round(phys.throttle)}%`;
+            
+            document.getElementById('hud-spd').innerText = Math.round(Math.abs(phys.speed) * 2); 
+            document.getElementById('hud-alt').innerText = Math.max(0, Math.round((airplane.position.y - 2.5) * 10)); 
+            
+            let hdg = Math.round(THREE.MathUtils.radToDeg(Math.atan2(-localZ.x, -localZ.z)));
+            if (hdg < 0) hdg += 360;
+            document.getElementById('hud-hdg').innerText = hdg.toString().padStart(3, '0');
+
+            document.getElementById('hud-flaps').innerText = ["UP", "HALF", "FULL"][phys.flapState];
+
+            const pbUI = document.getElementById('hud-pushback');
+            if (isPushback) { pbUI.innerText = "ON"; pbUI.style.color = "#ffaa00"; }
+            else { pbUI.innerText = "OFF"; pbUI.style.color = "#8892b0"; }
+
+            const gearUI = document.getElementById('hud-gear');
+            if (phys.gearDown) { gearUI.innerText = "DOWN"; gearUI.style.color = "#00ffcc"; gearUI.classList.remove('alert-text'); } 
+            else { gearUI.innerText = "UP"; gearUI.style.color = "#ff3333"; if (airplane.position.y < 20) gearUI.classList.add('alert-text'); else gearUI.classList.remove('alert-text'); }
+
+            const brakeUI = document.getElementById('hud-brakes');
+            if (keys.b && airplane.position.y < 3.0) { brakeUI.innerText = "ON"; brakeUI.style.color = "#ff3333"; }
+            else { brakeUI.innerText = "OFF"; brakeUI.style.color = "#8892b0"; }
+        }
+
+        document.getElementById('start-btn').addEventListener('click', () => {
+            document.getElementById('menu').style.display = 'none';
+            document.getElementById('ui-layer').style.display = 'block';
+            
+            // Spawn at the Alpha Base Apron instead of runway
+            const startIsland = islandsData[0];
+            currentIslandId = 0;
+            
+            // Calculate Apron World Position (Local 200, y, 0 rotated by heading)
+            let localApron = new THREE.Vector3(200, 2.5, 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), startIsland.heading);
+            airplane.position.set(startIsland.x + localApron.x, 2.5, startIsland.z + localApron.z); 
+            
+            // Face the plane away from the terminal so you can choose to reverse or turn out
+            airplane.rotation.set(0, startIsland.heading - Math.PI / 2, 0);
+
+            isRunning = true;
+            assignMission(); 
+        });
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const dt = Math.min(clock.getDelta(), 0.05);
+
+            if (isRunning) {
+                updatePhysics(dt);
+                checkMission(dt);
+                updateUI();
+                drawMinimap();
+                updateLabels();
+                
+                cameraPivot.rotation.order = "YXZ";
+                cameraPivot.rotation.y = THREE.MathUtils.lerp(cameraPivot.rotation.y, lookAngleX, 0.2);
+                cameraPivot.rotation.x = THREE.MathUtils.lerp(cameraPivot.rotation.x, lookAngleY, 0.2);
+            }
+
+            renderer.render(scene, camera);
+        }
+
+        animate();
+    </script>
+</body>
+</html>
